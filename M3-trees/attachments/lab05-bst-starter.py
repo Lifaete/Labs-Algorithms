@@ -36,9 +36,8 @@ class Node:
 class BST:
     """Бинарное дерево поиска без дубликатов ключей.
 
-    Инвариант: для каждого узла все ключи левого поддерева меньше key,
-    все ключи правого — больше. Ожидаемая сложность операций: TODO
-    (выразить через высоту h и обосновать в отчёте).
+    В левом поддереве ключи меньше ключа узла, в правом — больше.
+    Вставка, поиск и удаление занимают O(h + 1), где h — высота в рёбрах.
     """
 
     def __init__(self) -> None:
@@ -46,13 +45,37 @@ class BST:
 
     def insert(self, key: int) -> None:
         """Вставка ключа; повторная вставка существующего ключа игнорируется."""
-        # TODO: спуск от корня до свободной позиции с сохранением инварианта
-        raise NotImplementedError
+        if self.root is None:
+            self.root = Node(key)
+            return
+
+        current = self.root
+        while True:
+            if key == current.key:
+                return
+
+            if key < current.key:
+                if current.left is None:
+                    current.left = Node(key)
+                    return
+                current = current.left
+            else:
+                if current.right is None:
+                    current.right = Node(key)
+                    return
+                current = current.right
 
     def search(self, key: int) -> bool:
         """Возвращает True, если ключ есть в дереве."""
-        # TODO: спуск от корня со сравнением ключей
-        raise NotImplementedError
+        current = self.root
+        while current is not None:
+            if key == current.key:
+                return True
+            if key < current.key:
+                current = current.left
+            else:
+                current = current.right
+        return False
 
     def delete(self, key: int) -> None:
         """Удаление ключа. Обработать три случая:
@@ -63,30 +86,102 @@ class BST:
            поддерева) и удалить преемника из правого поддерева.
         Отсутствующий ключ игнорируется.
         """
-        # TODO: реализовать все три случая
-        raise NotImplementedError
+        parent = None
+        current = self.root
+
+        while current is not None and current.key != key:
+            parent = current
+            if key < current.key:
+                current = current.left
+            else:
+                current = current.right
+
+        if current is None:
+            return
+
+        if current.left is not None and current.right is not None:
+            successor_parent = current
+            successor = current.right
+
+            while successor.left is not None:
+                successor_parent = successor
+                successor = successor.left
+
+            current.key = successor.key
+            parent = successor_parent
+            current = successor
+
+        replacement = current.left if current.left is not None else current.right
+
+        if parent is None:
+            self.root = replacement
+        elif parent.left is current:
+            parent.left = replacement
+        else:
+            parent.right = replacement
 
     # -- Обходы --------------------------------------------------------------
 
     def in_order(self) -> list[int]:
         """Симметричный обход (лево — узел — право): рекурсивно."""
-        # TODO: для корректного BST результат — возрастающая последовательность
-        raise NotImplementedError
+        result: list[int] = []
+
+        def visit(node: Node | None) -> None:
+            if node is None:
+                return
+            visit(node.left)
+            result.append(node.key)
+            visit(node.right)
+
+        visit(self.root)
+        return result
 
     def pre_order(self) -> list[int]:
         """Прямой обход (узел — лево — право): рекурсивно."""
-        # TODO
-        raise NotImplementedError
+        result: list[int] = []
+
+        def visit(node: Node | None) -> None:
+            if node is None:
+                return
+            result.append(node.key)
+            visit(node.left)
+            visit(node.right)
+
+        visit(self.root)
+        return result
 
     def post_order(self) -> list[int]:
         """Обратный обход (лево — право — узел): рекурсивно."""
-        # TODO
-        raise NotImplementedError
+        result: list[int] = []
+
+        def visit(node: Node | None) -> None:
+            if node is None:
+                return
+            visit(node.left)
+            visit(node.right)
+            result.append(node.key)
+
+        visit(self.root)
+        return result
 
     def level_order(self) -> list[int]:
         """Обход в ширину по уровням: итеративно через очередь (deque)."""
-        # TODO: использовать collections.deque, без рекурсии
-        raise NotImplementedError
+        if self.root is None:
+            return []
+
+        result: list[int] = []
+        queue = deque([self.root])
+
+        while queue:
+            node = queue.popleft()
+            result.append(node.key)
+
+            if node.left is not None:
+                queue.append(node.left)
+            if node.right is not None:
+                queue.append(node.right)
+
+        return result
 
     # -- Характеристики дерева ----------------------------------------------
 
@@ -95,13 +190,41 @@ class BST:
 
         Пустое дерево имеет высоту -1, дерево из одного узла — 0.
         """
-        # TODO
-        raise NotImplementedError
+        if self.root is None:
+            return -1
+
+        max_depth = 0
+        stack = [(self.root, 0)]
+
+        while stack:
+            node, depth = stack.pop()
+            max_depth = max(max_depth, depth)
+
+            if node.left is not None:
+                stack.append((node.left, depth + 1))
+            if node.right is not None:
+                stack.append((node.right, depth + 1))
+
+        return max_depth
 
     def size(self) -> int:
         """Число узлов в дереве."""
-        # TODO
-        raise NotImplementedError
+        if self.root is None:
+            return 0
+
+        count = 0
+        stack = [self.root]
+
+        while stack:
+            node = stack.pop()
+            count += 1
+
+            if node.left is not None:
+                stack.append(node.left)
+            if node.right is not None:
+                stack.append(node.right)
+
+        return count
 
 
 # ---------------------------------------------------------------------------
