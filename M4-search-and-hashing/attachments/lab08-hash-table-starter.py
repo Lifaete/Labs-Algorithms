@@ -15,6 +15,11 @@ import random
 import statistics
 import string
 import time
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+
+OUTPUT_DIR = Path(__file__).resolve().parent
 
 # ---------------------------------------------------------------------------
 # 1. Хеш-функции для строковых ключей
@@ -31,7 +36,12 @@ def poly_hash(key: str, mod: int) -> int:
     распределение ключей по бакетам (обосновать в отчёте).
     """
     # TODO: реализовать по схеме Горнера, беря остаток на каждом шаге
-    raise NotImplementedError
+    h = 0
+
+    for char in key:
+        h = (h * P + ord(char)) % mod
+
+    return h
 
 
 def bad_hash(key: str, mod: int) -> int:
@@ -81,21 +91,47 @@ class HashTable:
         """Вставить пару или обновить значение существующего ключа.
 
         После вставки нового ключа при load_factor > max_load_factor
-        вызвать _rehash(). Средняя сложность: TODO (обосновать в отчёте).
+        вызвать _rehash(). Средняя амортизированная сложность: O(1)
+        при фиксированной длине ключей и равномерном распределении.
         """
         # TODO: найти ключ в своей цепочке; обновить либо добавить пару,
         # TODO: увеличить _size и при необходимости выполнить _rehash()
-        raise NotImplementedError
+        bucket = self._buckets[self._bucket_index(key)]
+
+        for i, (stored_key, _) in enumerate(bucket):
+            if stored_key == key:
+                bucket[i] = (key, value)
+                return
+
+        bucket.append((key, value))
+        self._size += 1
+
+        if self.load_factor > self._max_load_factor:
+            self._rehash()
 
     def get(self, key: str, default: object = None) -> object:
         """Вернуть значение по ключу или default, если ключа нет."""
         # TODO: просмотреть цепочку бакета ключа
-        raise NotImplementedError
+        bucket = self._buckets[self._bucket_index(key)]
+
+        for stored_key, value in bucket:
+            if stored_key == key:
+                return value
+
+        return default
 
     def delete(self, key: str) -> None:
         """Удалить ключ; если ключа нет — возбудить KeyError."""
         # TODO: удалить пару из цепочки, уменьшить _size
-        raise NotImplementedError
+        bucket = self._buckets[self._bucket_index(key)]
+
+        for i, (stored_key, _) in enumerate(bucket):
+            if stored_key == key:
+                bucket.pop(i)
+                self._size -= 1
+                return
+
+        raise KeyError(key)
 
     def __len__(self) -> int:
         return self._size
@@ -103,7 +139,16 @@ class HashTable:
     def _rehash(self) -> None:
         """Удвоить число бакетов и заново распределить все пары."""
         # TODO: создать новые бакеты и переложить пары по новым индексам
-        raise NotImplementedError
+        old_buckets = self._buckets
+
+        self._buckets = [
+            [] for _ in range(len(old_buckets) * 2)
+        ]
+
+        for bucket in old_buckets:
+            for key, value in bucket:
+                index = self._bucket_index(key)
+                self._buckets[index].append((key, value))
 
     def chain_lengths(self) -> list[int]:
         """Длины всех цепочек — сырьё для гистограммы."""
@@ -134,10 +179,10 @@ def random_keys(rng: random.Random, n: int, length: int = 8) -> list[str]:
     keys: set[str] = set()
     while len(keys) < n:
         keys.add("".join(rng.choice(string.ascii_lowercase) for _ in range(length)))
-    return list(keys)
+    return sorted(keys)
 
 
-def self_check() -> None:
+def self_check(seed: int) -> None:
     """Граничные и типовые случаи + сверка поведения с эталоном dict."""
     t = HashTable()
     assert len(t) == 0
@@ -155,9 +200,16 @@ def self_check() -> None:
 
     # rehash: после массовой вставки α не превышает порога, ключи не теряются
     t = HashTable()
-    rng = random.Random(0)
-    for key in random_keys(rng, 100):
+    rng = random.Random(seed)
+
+    rehash_keys = random_keys(rng, 100)
+
+    for key in rehash_keys:
         t.put(key, 0)
+
+    for key in rehash_keys:
+        assert t.get(key) == 0
+
     assert len(t) == 100 and t.load_factor <= t._max_load_factor
     check_invariants(t)
 
@@ -176,6 +228,10 @@ def self_check() -> None:
             t.delete(key)
             del etalon[key]
         assert len(t) == len(etalon)
+
+    for key in keys:
+        assert t.get(key, -1) == etalon.get(key, -1)
+
     check_invariants(t)
     print("self_check: OK")
 
@@ -200,6 +256,28 @@ def chain_length_experiment(seed: int, n_keys: int = 2000, capacity: int = 512) 
               f"пустых бакетов = {lengths.count(0)} из {capacity}")
         # TODO: построить гистограмму длин цепочек (matplotlib) и включить в отчёт;
         # TODO: объяснить различие распределений качеством хеш-функций.
+
+        plt.figure(figsize=(10, 6))
+
+        plt.hist(
+            lengths,
+            bins=range(max(lengths) + 2),
+            align="left",
+            edgecolor="black"
+        )
+
+        plt.title(f"Распределение длин цепочек: {name}")
+        plt.xlabel("Длина цепочки")
+        plt.ylabel("Количество бакетов")
+        plt.grid(axis="y", alpha=0.3)
+        plt.tight_layout()
+
+        plt.savefig(
+            OUTPUT_DIR / f"lab08_chains_{name}.png",
+            dpi=150
+        )
+
+        plt.close()
 
 
 # ---------------------------------------------------------------------------
@@ -226,6 +304,12 @@ def bench(fn) -> float:
 def run_benchmarks(seed: int) -> None:
     """Среднее время get при разных α + сравнение со встроенным dict."""
     rng = random.Random(seed)
+
+    get_table_times = []
+    get_dict_times = []
+    put_table_times = []
+    put_dict_times = []
+
     print("\nсреднее время get, мкс/операция:")
     for alpha in ALPHAS:
         n = int(CAPACITY * alpha)
@@ -248,9 +332,112 @@ def run_benchmarks(seed: int) -> None:
         t_table = bench(probe_table) / N_PROBES * 1e6
         t_dict = bench(probe_dict) / N_PROBES * 1e6
         print(f"  α={alpha:>4}  HashTable={t_table:8.3f}  dict={t_dict:8.3f}")
+
+        get_table_times.append(t_table)
+        get_dict_times.append(t_dict)
+
     # TODO: аналогично замерить put; построить график «время от α»;
     # TODO: в отчёте объяснить рост времени с α и разрыв с dict
     #       (реализация на C, открытая адресация, кэширование хешей).
+
+    rng = random.Random(seed)
+
+    print("\nсреднее время put, мкс/операция:")
+
+    for alpha in ALPHAS:
+        n = int(CAPACITY * alpha)
+        keys = random_keys(rng, n)
+
+        table = HashTable(
+            capacity=CAPACITY,
+            max_load_factor=float("inf")
+        )
+
+        etalon = {}
+
+        for key in keys:
+            table.put(key, 0)
+            etalon[key] = 0
+
+        probes = [rng.choice(keys) for _ in range(N_PROBES)]
+
+        def put_table() -> None:
+            for key in probes:
+                table.put(key, 1)
+
+        def put_dict() -> None:
+            for key in probes:
+                etalon[key] = 1
+
+        t_table = bench(put_table) / N_PROBES * 1e6
+        t_dict = bench(put_dict) / N_PROBES * 1e6
+
+        put_table_times.append(t_table)
+        put_dict_times.append(t_dict)
+
+        print(
+            f"  α={alpha:>4}  "
+            f"HashTable={t_table:8.3f}  "
+            f"dict={t_dict:8.3f}"
+        )
+
+    # График времени get
+
+    plt.figure(figsize=(10, 6))
+
+    plt.plot(
+        ALPHAS,
+        get_table_times,
+        marker="o",
+        label="HashTable"
+    )
+
+    plt.plot(
+        ALPHAS,
+        get_dict_times,
+        marker="s",
+        label="dict"
+    )
+
+    plt.title("Зависимость времени get от коэффициента загрузки")
+    plt.xlabel("Коэффициент загрузки α")
+    plt.ylabel("Время, мкс/операция")
+    plt.xticks(ALPHAS)
+    plt.legend()
+    plt.grid(True)
+    plt.tight_layout()
+
+    plt.savefig(OUTPUT_DIR / "lab08_time_get.png", dpi=150)
+    plt.close()
+
+    # График времени put
+
+    plt.figure(figsize=(10, 6))
+
+    plt.plot(
+        ALPHAS,
+        put_table_times,
+        marker="o",
+        label="HashTable"
+    )
+
+    plt.plot(
+        ALPHAS,
+        put_dict_times,
+        marker="s",
+        label="dict"
+    )
+
+    plt.title("Зависимость времени put от коэффициента загрузки")
+    plt.xlabel("Коэффициент загрузки α")
+    plt.ylabel("Время, мкс/операция")
+    plt.xticks(ALPHAS)
+    plt.legend()
+    plt.grid(True)
+    plt.tight_layout()
+
+    plt.savefig(OUTPUT_DIR / "lab08_time_put.png", dpi=150)
+    plt.close()
 
 
 def main() -> None:
@@ -259,7 +446,7 @@ def main() -> None:
     args = ap.parse_args()
     seed = 30 + args.variant
     random.seed(seed)
-    self_check()
+    self_check(seed)
     chain_length_experiment(seed)
     run_benchmarks(seed)
 
